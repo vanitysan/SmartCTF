@@ -13,6 +13,7 @@
 // v4I      - vanitysan aka HanNibaL                (2026/05)
 // v4J      - vanitysan aka HanNibaL                (2026/10)
 // v4K      - vanitysan aka HanNibaL                (2026/10)
+// v4L      - vanitysan aka HanNibaL                (2026/12)
 //*************************************************************
 // Contact Info:
 // {PiN}Hai-Ping       http://forums.prounreal.com
@@ -25,7 +26,7 @@
 //*************************************************************
 // CHANGELOG: See Readme
 //*************************************************************
-class SmartCTF extends Mutator config(SmartCTF_4K);
+class SmartCTF extends Mutator config(SmartCTF_4L);
 
 #exec AUDIO IMPORT FILE="Sounds\start.wav" NAME="Start"
 
@@ -196,9 +197,24 @@ function ModifyPlayer(Pawn Other)
 
 function bool Counting()
 {
-    if (Level.Game.bGameEnded) return False;
-    if (bCountWarmup) return True;
-    return !Level.Game.IsInState('PendingMatch');
+    local DeathMatchPlus DMP;
+
+    if (Level.Game == None || Level.Game.bGameEnded)
+        return False;
+
+    if (bCountWarmup)
+        return True;
+
+    DMP = DeathMatchPlus(Level.Game);
+
+    if (DMP != None)
+    {
+        if (DMP.bNetReady ||
+            (DMP.bRequireReady && DMP.CountDown > 0))
+            return False;
+    }
+
+    return True;
 }
 
 function AddContributor(PlayerReplicationInfo PRI, byte FlagTeam)
