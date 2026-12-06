@@ -130,6 +130,37 @@ simulated function texture TeamIcon(int Team)
     }
 }
 
+simulated function int CarriedFlags(PlayerReplicationInfo PRI)
+{
+    local CTFFlag Flag;
+    local int I,Mask;
+    if (PRI==None) return 0;
+    Flag=CTFFlag(PRI.HasFlag);
+    if (Flag!=None && Flag.Team<4) Mask=1 << Flag.Team;
+    // CTF4 can attach several flags to a pawn while HasFlag names only one.
+    if (Settings.ActiveTeams==4)
+        for (I=0; I<4; I++)
+            if (Settings.FlagHolders[I]==PRI) Mask=Mask | (1 << I);
+    return Mask;
+}
+
+simulated function DrawCarriedFlags(Canvas C,int Mask,float X,float Y,float Size)
+{
+    local int I,N,Slot;
+    local float IconSize;
+    for (I=0; I<4; I++) if ((Mask & (1 << I))!=0) N++;
+    IconSize=Size;
+    if (N>1) IconSize=Size*0.5;
+    if (N==2) Y+=IconSize*0.5;
+    for (I=0; I<4; I++)
+        if ((Mask & (1 << I))!=0)
+        {
+            Image(C,class'UnrealCTFScoreBoard'.default.FlagIcon[I],
+                X+(Slot%2)*IconSize,Y+(Slot/2)*IconSize,IconSize,IconSize,True);
+            Slot++;
+        }
+}
+
 simulated function Bar(Canvas C,string Label,int Count,int Maximum,float X,float Y,float W,float H,color Col)
 {
     local float NumberWidth,YL,Gap,ValueRight,Available;

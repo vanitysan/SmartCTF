@@ -41,13 +41,15 @@ var config string CountryFlagsPackage;
 var config bool bEnabled, bSmartScoring, bCountWarmup, bSpawnkillDetection;
 var config int CapBonus, AssistBonus, GrabBonus, FlagKillBonus, CoverBonus, SealBonus, SpawnKillPenalty;
 var config float ReturnBonus, CloseSaveBonus, CoverRadius, CloseSaveRadius;
-var config float MultiKillWindow, SpawnProtectionSeconds;
+var config float MultiKillWindow, SpawnKillTimeArena, SpawnKillTimeNW;
+var config bool bFixFlagBug;
 var config bool bDrawFaces, bShowSpectators, bShowCarrierLocation;
 var config bool bShowDamage, bShowRecords;
 var config string RedFlag, BlueFlag, GreenFlag, YellowFlag, RedTeamHud, BlueTeamHud, GreenTeamHud, YellowTeamHud;
 var config float PageSeconds;
 var SmartCTFSettings Settings;
 var config bool bDoKeybind, bExtraMsg, bRestorePlayerStats;
+var config bool bPlay30SecSound;
 var config string LogoTexture, IntroSound;
 var config float LogoDrawDelay, LogoFadeInTime, LogoFadeOutTime, IntroSoundDelay;
 var config string CaptionLineOne, CaptionLineTwo, CaptionLineThree, CaptionLineFour;
@@ -68,17 +70,22 @@ var byte HasBase[4];
 var PlayerReplicationInfo Contributors[256];
 var byte ContributorFlag[256];
 var byte LastHome[4];
+var byte RunTeam[4];
 var PlayerReplicationInfo LastCarrier[4];
+var PlayerReplicationInfo CTF4Returner[4];
+var CTFFlag CTF4ReturnCapture[4];
 var float LastStep;
 var bool bEndSaved;
 var float MatchSeconds;
 var SmartCTFEndNotifier EndNotifier;
+var SmartCTFWarmupWatch WarmupWatch;
 var PlayerPawn LocalPlayer;
 var SmartCTFScoreBoard ClientBoard;
 var SmartCTFServerInfo ClientInfo;
 var HUD BoundHUD;
 var ScoreBoard PreviousBoard;
 var ServerInfo PreviousInfo;
+var class<CriticalEventPlus> PreviousTimeMessageClass;
 var class<ScoreBoard> PreviousScoringType;
 var SmartCTFVisualFlag VisualFlags[4];
 var SmartCTFUI UI;
@@ -88,13 +95,14 @@ var float LogoStartTime;
 
 struct PickupCheck
 {
+    var class<Inventory> ItemClass;
     var Inventory Item;
     var Pawn Player;
-    var int OldCharge;
+    var int OldCharge, OldAmmo, OldHealth;
     var Inventory OldOwned;
 };
 var PickupCheck PendingPickups[64];
-var int NextPickup;
+var int NextPickup, PendingPickupCount;
 
 replication
 {
@@ -118,6 +126,7 @@ function PostBeginPlay()
     Super.PostBeginPlay();
     if (bDeleteMe) return;
     EndNotifier=Spawn(class'SmartCTFEndNotifier',Self,'EndGame');
+    WarmupWatch=Spawn(class'SmartCTFWarmupWatch',Self);
     Settings = Spawn(class'SmartCTFSettings');
     Records = Spawn(class'SmartCTFRecords');
     if (Settings==None || Records==None) { Log("Failed to create configuration actors",'SmartCTF'); Destroy(); return; }
@@ -158,6 +167,7 @@ function DiscoverFlags()
         }
     if (N>2) Settings.ActiveTeams=4;
     else Settings.ActiveTeams=2;
+    if (N>2) Settings.UpdateFlagHolders(Self);
 }
 
 simulated function SmartCTFPlayerReplicationInfo Stats(PlayerReplicationInfo PRI)
@@ -190,38 +200,63 @@ function SmartCTFPlayerReplicationInfo EnsureStats(Pawn P)
 function ModifyPlayer(Pawn Other)
 {
     local SmartCTFPlayerReplicationInfo S;
+    local SmartCTFFlagCheckerInventory Checker;
+    if (Other!=None) ConfirmPickups(Other);
     Super.ModifyPlayer(Other);
+    if (bFixFlagBug && Other!=None && Other.bIsPlayer && Other.PlayerReplicationInfo!=None
+        && (!Other.PlayerReplicationInfo.bIsSpectator || Other.PlayerReplicationInfo.bWaitingPlayer)
+        && Other.FindInventoryType(class'SmartCTFFlagCheckerInventory')==None)
+    {
+        Checker=Spawn(class'SmartCTFFlagCheckerInventory',Other);
+        if (Checker!=None) Checker.GiveTo(Other);
+    }
     S=EnsureStats(Other);
-    if (S!=None) { S.SpawnTime=Level.TimeSeconds; S.bSpawnProtected=True; }
+    if (S!=None)
+    {
+        S.SpawnTime=Level.TimeSeconds; S.bSpawnProtected=True;
+        if (!S.bLoggedFirstSpawn && PlayerPawn(Other)!=None && PlayerPawn(Other).Player!=None)
+        {
+            LogFirstSpawn(PlayerPawn(Other));
+            S.bLoggedFirstSpawn=True;
+        }
+    }
+}
+
+function LogFirstSpawn(PlayerPawn P)
+{
+    local int ID;
+    local string SkinName,FaceName;
+    local StatLog L;
+    L=Level.Game.LocalLog;
+    if (L==None) return;
+    ID=P.PlayerReplicationInfo.PlayerID;
+    L.LogSpecialEvent("IP",ID,P.GetPlayerNetworkAddress());
+    L.LogSpecialEvent("player","NetSpeed",ID,P.Player.CurrentNetSpeed);
+    L.LogSpecialEvent("player","Fov",ID,P.FovAngle);
+    L.LogSpecialEvent("player","VoiceType",ID,P.VoiceType);
+    if (TournamentPlayer(P)==None) return;
+    if (P.Skin==None) P.static.GetMultiSkin(P,SkinName,FaceName);
+    else { SkinName=string(P.Skin); FaceName="None"; }
+    L.LogSpecialEvent("player","Skin",ID,SkinName);
+    L.LogSpecialEvent("player","Face",ID,FaceName);
 }
 
 function bool Counting()
 {
-    local DeathMatchPlus DMP;
-
-    if (Level.Game == None || Level.Game.bGameEnded)
-        return False;
-
-    if (bCountWarmup)
-        return True;
-
-    DMP = DeathMatchPlus(Level.Game);
-
-    if (DMP != None)
-    {
-        if (DMP.bNetReady ||
-            (DMP.bRequireReady && DMP.CountDown > 0))
-            return False;
-    }
-
-    return True;
+    local DeathMatchPlus Game;
+    Game=DeathMatchPlus(Level.Game);
+    if (Game==None || Game.bGameEnded) return False;
+    if (bCountWarmup) return True;
+    if (Game.bNetReady || (Game.bRequireReady && Game.CountDown>0)) return False;
+    return WarmupWatch==None || !WarmupWatch.Active();
 }
 
 function AddContributor(PlayerReplicationInfo PRI, byte FlagTeam)
 {
     local int I, Free;
     Free=-1;
-    if (PRI==None || FlagTeam>=4) return;
+    if (PRI==None || FlagTeam>=4 || PRI.Team>=4 || PRI.Team==FlagTeam) return;
+    SetRunTeam(FlagTeam,PRI.Team);
     for (I=0; I<256; I++)
     {
         if (Contributors[I]==PRI && ContributorFlag[I]==FlagTeam) return;
@@ -230,10 +265,16 @@ function AddContributor(PlayerReplicationInfo PRI, byte FlagTeam)
     if (Free>=0) { Contributors[Free]=PRI; ContributorFlag[Free]=FlagTeam; }
 }
 
-function ClearRun(byte FlagTeam)
+function ClearRun(byte FlagTeam,optional bool bCapture)
 {
     local int I;
     if (FlagTeam>=4) return;
+    if (bCapture)
+    {
+        RunTeam[FlagTeam]=255;
+        ResetSupportSprees(255);
+    }
+    else SetRunTeam(FlagTeam,255);
     LastCarrier[FlagTeam]=None;
     for (I=0; I<256; I++)
         if (ContributorFlag[I]==FlagTeam) Contributors[I]=None;
@@ -270,10 +311,29 @@ function LegacyNotice(byte Mode,int Event,PlayerReplicationInfo PRI,optional Pla
     else if (Mode==3) BroadcastLocalizedMessage(class'SmartCTFMessage',Event,PRI,Other);
 }
 
-function ResetSupportSprees()
+function SetRunTeam(byte FlagTeam,byte Team)
+{
+    local byte PreviousTeam;
+    local int I;
+    PreviousTeam=RunTeam[FlagTeam];
+    if (PreviousTeam==Team) return;
+    RunTeam[FlagTeam]=Team;
+    if (PreviousTeam>=4) return;
+    // A CTF4 team can still be attacking with another flag.
+    for (I=0; I<4; I++)
+        if (RunTeam[I]==PreviousTeam) return;
+    ResetSupportSprees(PreviousTeam);
+}
+
+function ResetSupportSprees(byte Team)
 {
     local SmartCTFPlayerReplicationInfo S;
-    foreach AllActors(class'SmartCTFPlayerReplicationInfo',S) { S.CoverSpree=0; S.SealSpree=0; }
+    foreach AllActors(class'SmartCTFPlayerReplicationInfo',S)
+        if (Team==255 || (S.PlayerInfo!=None && S.PlayerInfo.Team==Team))
+        {
+            S.CoverSpree=0;
+            S.SealSpree=0;
+        }
 }
 
 // Scores have already changed when CTF broadcasts the capture. Reconstruct the previous leader.
@@ -353,10 +413,10 @@ function ProcessFlag(CTFFlag F, int Event, PlayerReplicationInfo PRI,optional bo
                     if (AS!=None) AS.Assists++;
                     if (bPlayAssistSound && !bLeadPlayed) AudioTo(Pawn(Contributors[I].Owner),1);
                     if (bSmartScoring) Contributors[I].Score+=AssistBonus;
+                    if (Level.Game.LocalLog!=None)
+                        Level.Game.LocalLog.LogSpecialEvent("Flag_assist",Contributors[I].PlayerID,0);
                 }
-            ClearRun(F.Team);
-            ResetSupportSprees();
-            LastCarrier[F.Team]=None;
+            ClearRun(F.Team,True);
             break;
         case 1:
             if (S!=None) S.Returns++;
@@ -373,13 +433,36 @@ function ProcessFlag(CTFFlag F, int Event, PlayerReplicationInfo PRI,optional bo
                 if (bPlaySavedSound) AudioTo(Pawn(PRI.Owner),2);
             }
             if (bSmartScoring && PRI!=None) PRI.Score+=Bonus;
+            if (Level.Game.LocalLog!=None && PRI!=None)
+                Level.Game.LocalLog.LogSpecialEvent(ReturnEvent(PRI,F.Team,bClose),PRI.PlayerID,F.Team);
         case 3:
         case 5:
-            ResetSupportSprees();
             ClearRun(F.Team);
-            LastCarrier[F.Team]=None;
             break;
     }
+}
+
+function CTFFlag ResolveCTF4ScoreFlag(int Event,PlayerReplicationInfo PRI,CTFFlag F)
+{
+    local byte Team;
+    if (PRI==None || PRI.Team>=4) return F;
+    Team=PRI.Team;
+    if (Event==1)
+    {
+        // A combined return names the first captured enemy flag in the return message.
+        CTF4Returner[Team]=PRI;
+        CTF4ReturnCapture[Team]=F;
+        return Flags[Team];
+    }
+    if (Event==0 || Event==12 || Event==13)
+    {
+        if (Event==0 && F!=None && F.Team==Team && CTF4Returner[Team]==PRI
+            && CTF4ReturnCapture[Team]!=None && CTF4ReturnCapture[Team].Team!=Team)
+            F=CTF4ReturnCapture[Team];
+        CTF4Returner[Team]=None;
+        CTF4ReturnCapture[Team]=None;
+    }
+    return F;
 }
 
 function bool MutatorBroadcastLocalizedMessage(Actor Sender, Pawn Receiver, out class<LocalMessage> Message, out optional int Switch, out optional PlayerReplicationInfo RelatedPRI_1, out optional PlayerReplicationInfo RelatedPRI_2, out optional Object OptionalObject)
@@ -399,6 +482,7 @@ function bool MutatorBroadcastLocalizedMessage(Actor Sender, Pawn Receiver, out 
             if (First.bIsPlayer || First.IsA('MessagingSpectator')) break;
         if (Receiver==First)
         {
+            if (Message.Name=='CTF4Message') F=ResolveCTF4ScoreFlag(Switch,RelatedPRI_1,F);
             if (Message.Name=='CTF4Message' && Switch==7)
             {
                 for (I=0; I<4; I++)
@@ -409,7 +493,7 @@ function bool MutatorBroadcastLocalizedMessage(Actor Sender, Pawn Receiver, out 
             {
                 for (I=0; I<4; I++)
                     if (LastCarrier[I]==RelatedPRI_1 && Flags[I]!=None && RelatedPRI_1!=None && I!=RelatedPRI_1.Team) Captured++;
-                if (Captured>0) bLeadPlayed=CaptureAudio(RelatedPRI_1,Captured);
+                if (Captured>0 && Counting()) bLeadPlayed=CaptureAudio(RelatedPRI_1,Captured);
                 // CTF4 sends one broadcast for a multi-capture, after some flags
                 // already went home. Retain identity from pickup/drop events.
                 for (I=0; I<4; I++)
@@ -445,13 +529,48 @@ static function bool IsInTeamZone(PlayerReplicationInfo PRI, byte Team)
     return False;
 }
 
+function string ReturnEvent(PlayerReplicationInfo PRI,byte Team,bool bClose)
+{
+    local int I;
+    if (bClose) return "flag_return_closesave";
+    for (I=0; I<4; I++)
+        if (I!=Team && HasBase[I]!=0 && IsInTeamZone(PRI,I)) return "flag_return_enemybase";
+    if (IsInTeamZone(PRI,Team)) return "flag_return_base";
+    return "flag_return_mid";
+}
+
+function bool IsCover(Pawn Killer,Pawn Victim,Pawn Carrier)
+{
+    local float VictimDistance,NearDistance;
+    VictimDistance=VSize(Victim.Location-Carrier.Location);
+    // CoverRadius 768 reproduces the classic 512/1536/1024/768 distances.
+    NearDistance=CoverRadius*2/3;
+    return VictimDistance<NearDistance || VSize(Killer.Location-Carrier.Location)<NearDistance
+        || (VictimDistance<CoverRadius*2 && Victim.CanSee(Carrier))
+        || (VictimDistance<NearDistance*2 && Killer.CanSee(Carrier))
+        || (VictimDistance<CoverRadius && Victim.LineOfSightTo(Carrier));
+}
+
+function bool IsSpawnKill(SmartCTFPlayerReplicationInfo VictimStats, name DamageType)
+{
+    local float TimeAwake;
+    if (!bSpawnkillDetection || VictimStats==None || !VictimStats.bSpawnProtected || DamageType=='Gibbed') return False;
+    // A pickup and death can occur before the next Tick confirms the inventory change.
+    ConfirmPickups(Pawn(VictimStats.PlayerInfo.Owner));
+    if (!VictimStats.bSpawnProtected) return False;
+    TimeAwake=Level.TimeSeconds-VictimStats.SpawnTime;
+    if (Level.Game.BaseMutator.MutatedDefaultWeapon()!=class'ImpactHammer')
+        return TimeAwake<=SpawnKillTimeArena;
+    return TimeAwake<SpawnKillTimeNW;
+}
+
 function bool PreventDeath(Pawn Victim, Pawn Killer, name DamageType, vector HitLocation)
 {
     local SmartCTFPlayerReplicationInfo V, K;
     local PlayerReplicationInfo VP, KP;
     local Pawn Carrier, SealCarrier, P;
     local bool bTeamHasCarrier, bVictimTeamHasFlag;
-    local int SpreeIndex, OldSpree;
+    local int SpreeIndex, OldSpree, AppliedPenalty;
     if (Super.PreventDeath(Victim,Killer,DamageType,HitLocation)) return True;
     if (Victim==None || Victim.PlayerReplicationInfo==None || !Counting()) return False;
     VP=Victim.PlayerReplicationInfo; V=EnsureStats(Victim);
@@ -505,7 +624,7 @@ function bool PreventDeath(Pawn Victim, Pawn Killer, name DamageType, vector Hit
                 {
                     bTeamHasCarrier=True;
                     if (IsInTeamZone(P.PlayerReplicationInfo,KP.Team)) SealCarrier=P;
-                    if (VSize(Victim.Location-P.Location)<=CoverRadius || VSize(Killer.Location-P.Location)<=CoverRadius)
+                    if (Carrier==None && KP.HasFlag==None && IsCover(Killer,Victim,P))
                         Carrier=P;
                 }
             }
@@ -513,6 +632,8 @@ function bool PreventDeath(Pawn Victim, Pawn Killer, name DamageType, vector Hit
         {
             K.Covers++; K.CoverSpree++;
             if (bSmartScoring) KP.Score+=CoverBonus;
+            if (Level.Game.LocalLog!=None)
+                Level.Game.LocalLog.LogSpecialEvent("flag_cover",KP.PlayerID,VP.PlayerID,KP.Team);
             if (K.CoverSpree==3) LegacyNotice(CoverSpreeMsgType,4,KP,VP);
             else if (K.CoverSpree==4) LegacyNotice(CoverSpreeMsgType,5,KP,VP);
             else LegacyNotice(CoverMsgType,0,KP,VP);
@@ -524,6 +645,8 @@ function bool PreventDeath(Pawn Victim, Pawn Killer, name DamageType, vector Hit
             {
                 K.Seals++; K.SealSpree++;
                 if (bSmartScoring) KP.Score+=SealBonus;
+                if (Level.Game.LocalLog!=None)
+                    Level.Game.LocalLog.LogSpecialEvent("flag_seal",KP.PlayerID,VP.PlayerID,KP.Team);
                 if (K.SealSpree==2) LegacyNotice(SealMsgType,1,KP,VP);
             }
             // A seal is also defense only while our own flag is home.
@@ -531,18 +654,27 @@ function bool PreventDeath(Pawn Victim, Pawn Killer, name DamageType, vector Hit
                 && (!bTeamHasCarrier || KP.HasFlag!=None || SealCarrier!=None)) K.DefKills++;
         }
     }
-    if (bSpawnkillDetection && V!=None && V.bSpawnProtected && Level.TimeSeconds-V.SpawnTime<=SpawnProtectionSeconds && DamageType!='Gibbed')
+    if (IsSpawnKill(V,DamageType))
     {
-        if (bSmartScoring) KP.Score-=SpawnKillPenalty;
+        if (bSmartScoring)
+        {
+            AppliedPenalty=SpawnKillPenalty;
+            KP.Score-=AppliedPenalty;
+        }
+        if (Level.Game.LocalLog!=None)
+            Level.Game.LocalLog.LogSpecialEvent("spawnkill",KP.PlayerID,VP.PlayerID,AppliedPenalty);
         Killer.ReceiveLocalizedMessage(class'SmartCTFCoolMsg',5,KP,VP);
         K.SpawnKillSpree++;
         if (bShowSpawnKillerGlobalMsg && K.SpawnKillSpree>2) BroadcastLocalizedMessage(class'SmartCTFMessage',10,KP,VP);
     }
     if (bShowLongRangeMsg && TournamentPlayer(Killer)!=None && DamageType!='shot' && DamageType!='decapitated'
-        && DamageType!='Gibbed' && DamageType!='RedeemerDeath' && DamageType!='Eradicated' && SuperShockRifle(Killer.Weapon)==None)
+        && DamageType!='Gibbed' && DamageType!='RedeemerDeath' && DamageType!='Eradicated' && SuperShockRifle(Killer.Weapon)==None
+        && VSize(Victim.Location-Killer.Location)>1536)
     {
         if (VSize(Victim.Location-Killer.Location)>3072) Killer.ReceiveLocalizedMessage(class'SmartCTFCoolMsg',2,KP,VP);
-        else if (VSize(Victim.Location-Killer.Location)>1536) Killer.ReceiveLocalizedMessage(class'SmartCTFCoolMsg',1,KP,VP);
+        else Killer.ReceiveLocalizedMessage(class'SmartCTFCoolMsg',1,KP,VP);
+        if (Level.Game.LocalLog!=None)
+            Level.Game.LocalLog.LogSpecialEvent("longrangekill",KP.PlayerID,VP.PlayerID);
     }
     return False;
 }
@@ -550,6 +682,8 @@ function bool PreventDeath(Pawn Victim, Pawn Killer, name DamageType, vector Hit
 function MutatorTakeDamage(out int ActualDamage, Pawn Victim, Pawn InstigatedBy, out vector HitLocation, out vector Momentum, name DamageType)
 {
     local SmartCTFPlayerReplicationInfo S;
+    // A hit in the pickup frame can consume the health a keg just granted.
+    if (PendingPickupCount>0 && Victim!=None) ConfirmPickups(Victim);
     Super.MutatorTakeDamage(ActualDamage,Victim,InstigatedBy,HitLocation,Momentum,DamageType);
     if (!Counting() || ActualDamage<=0 || Victim==None || InstigatedBy==None || Victim==InstigatedBy) return;
     if (Victim.PlayerReplicationInfo==None || InstigatedBy.PlayerReplicationInfo==None) return;
@@ -562,45 +696,71 @@ function bool HandlePickupQuery(Pawn Other, Inventory Item, out byte bAllowPicku
 {
     local bool Handled;
     local Inventory Owned;
+    local int Slot;
+    local PickupCheck Empty;
+    if (PendingPickupCount>0 && Other!=None) ConfirmPickups(Other,Item);
+    if (Item==None || Other==None || !Counting() ||
+        !(Item.IsA('UT_ShieldBelt') || Item.IsA('UDamage') || Item.IsA('Weapon')
+        || Item.IsA('HealthPack') || Item.IsA('UT_Invisibility')))
+        return Super.HandlePickupQuery(Other,Item,bAllowPickup);
+
+    Slot=NextPickup;
+    if (PendingPickups[Slot].ItemClass!=None) ConfirmPickups();
+    NextPickup=(NextPickup+1)%ArrayCount(PendingPickups);
+    PendingPickupCount++;
+    Owned=Other.FindInventoryType(Item.Class);
+    PendingPickups[Slot].ItemClass=Item.Class;
+    PendingPickups[Slot].Item=Item;
+    PendingPickups[Slot].Player=Other;
+    PendingPickups[Slot].OldOwned=Owned;
+    PendingPickups[Slot].OldCharge=-1;
+    if (Owned!=None) PendingPickups[Slot].OldCharge=Owned.Charge;
+    PendingPickups[Slot].OldHealth=Other.Health;
+    PendingPickups[Slot].OldAmmo=0;
+    if (Weapon(Owned)!=None && Weapon(Owned).AmmoType!=None)
+        PendingPickups[Slot].OldAmmo=Weapon(Owned).AmmoType.AmmoAmount;
     Handled=Super.HandlePickupQuery(Other,Item,bAllowPickup);
-    if (Item==None || Other==None || !Counting() || (Handled && bAllowPickup==0)) return Handled;
-    // Defer until after Touch/SpawnCopy, including replenishment of an existing item.
-    if (Item.IsA('UT_ShieldBelt') || Item.IsA('UDamage') || Item.IsA('Weapon') || Item.IsA('HealthPack'))
+    if (Handled && bAllowPickup!=1 && PendingPickups[Slot].ItemClass!=None)
     {
-        Owned=Other.FindInventoryType(Item.Class);
-        PendingPickups[NextPickup].Item=Item;
-        PendingPickups[NextPickup].Player=Other;
-        PendingPickups[NextPickup].OldOwned=Owned;
-        PendingPickups[NextPickup].OldCharge=-1;
-        if (Owned!=None) PendingPickups[NextPickup].OldCharge=Owned.Charge;
-        NextPickup=(NextPickup+1)%64;
+        PendingPickups[Slot]=Empty;
+        PendingPickupCount--;
     }
     return Handled;
 }
 
-function ConfirmPickups()
+function ConfirmPickups(optional Pawn OnlyPlayer, optional Inventory SameItem)
 {
     local int I;
     local Pawn P;
-    local Inventory Item,Owned;
+    local Inventory Owned;
+    local class<Inventory> ItemClass;
     local SmartCTFPlayerReplicationInfo S;
-    for (I=0; I<64; I++)
+    local PickupCheck Empty;
+    local bool Consumed, ActiveMatch;
+    if (PendingPickupCount==0) return;
+    ActiveMatch=Counting();
+    for (I=0; I<ArrayCount(PendingPickups); I++)
     {
-        P=PendingPickups[I].Player; Item=PendingPickups[I].Item;
-        if (P==None || Item==None) continue;
-        Owned=P.FindInventoryType(Item.Class);
-        if (Owned!=None && (Owned!=PendingPickups[I].OldOwned || Owned.Charge>PendingPickups[I].OldCharge))
+        P=PendingPickups[I].Player; ItemClass=PendingPickups[I].ItemClass;
+        // A second player may touch the same item before the next Tick.
+        if (ItemClass==None || (OnlyPlayer!=None && P!=OnlyPlayer && (SameItem==None || PendingPickups[I].Item!=SameItem))) continue;
+        PendingPickupCount--;
+        if (P==None || !ActiveMatch) { PendingPickups[I]=Empty; continue; }
+        Consumed=PendingPickups[I].Item==None || PendingPickups[I].Item.bDeleteMe || PendingPickups[I].Item.IsInState('Sleeping');
+        Owned=P.FindInventoryType(ItemClass);
+        if ((Owned!=None && (Owned!=PendingPickups[I].OldOwned || Owned.Charge>PendingPickups[I].OldCharge || Consumed))
+            || (ClassIsChildOf(ItemClass,class'HealthPack') && Consumed && P.Health>PendingPickups[I].OldHealth)
+            || (Weapon(Owned)!=None && Weapon(Owned).AmmoType!=None && Weapon(Owned).AmmoType.AmmoAmount>PendingPickups[I].OldAmmo))
         {
             S=EnsureStats(P);
             if (S!=None)
             {
                 S.bSpawnProtected=False;
-                if (Item.IsA('UT_ShieldBelt')) S.ShieldBelts++;
-                if (Item.IsA('UDamage')) S.Amps++;
+                if (ClassIsChildOf(ItemClass,class'UT_ShieldBelt')) S.ShieldBelts++;
+                if (ClassIsChildOf(ItemClass,class'UDamage')) S.Amps++;
             }
         }
-        PendingPickups[I].Item=None; PendingPickups[I].Player=None;
-        PendingPickups[I].OldOwned=None;
+        PendingPickups[I]=Empty;
     }
 }
 
@@ -634,7 +794,7 @@ function Timer()
     for (I=0; I<4; I++)
         if (Flags[I]!=None)
         {
-            if (Flags[I].bHome && LastHome[I]==0) ClearRun(I);
+            if (Flags[I].bHome && (LastHome[I]==0 || RunTeam[I]<4)) ClearRun(I);
             LastHome[I]=0;
             if (Flags[I].bHome) LastHome[I]=1;
         }
@@ -660,13 +820,13 @@ function Mutate(string Command, PlayerPawn Sender)
             if (Sender.PlayerReplicationInfo.bAdmin || Level.NetMode==NM_Standalone)
             {
                 Settings.ValidateSettings();
-                Sender.ClientMessage("SmartCTF 4K active settings validated. INI file edits require a server restart.");
+                Sender.ClientMessage("SmartCTF 4L active settings validated. INI file edits require a server restart.");
             }
             else Sender.ClientMessage("Administrator login required.");
         }
         else if (Caps(Command)=="SMARTCTF STATS" || Caps(Command)=="SMARTCTF SHOWSTATS" || Caps(Command)=="SMARTCTF FORCESTATS" || Caps(Command)=="SMARTCTF TOGGLE")
             Sender.ReceiveLocalizedMessage(class'SmartCTFToggleMsg');
-        else Sender.ClientMessage("SmartCTF 4K | F1: scores | F2: server and records | mutate smartctf apply (admin)");
+        else Sender.ClientMessage("SmartCTF 4L | F1: scores | F2: server and records | mutate smartctf apply (admin)");
     }
     Super.Mutate(Command,Sender);
 }
@@ -710,11 +870,22 @@ simulated function Tick(float Delta)
     {
         if (BoundHUD!=H || ClientInfo==None)
         {
+            if (BoundHUD!=H) RestoreTimeMessage();
             if (ClientInfo!=None) ClientInfo.Destroy();
             BoundHUD=H; PreviousInfo=H.ServerInfo;
             ClientInfo=Spawn(class'SmartCTFServerInfo',LocalPlayer);
             RegisterHUDMutator();
         }
+        if (Settings.bPlay30SecSound)
+        {
+            if ((H.TimeMessageClass==None || H.TimeMessageClass==class'TimeMessage')
+                && class'TimeMessage'.default.TimeSound[5]==None)
+            {
+                PreviousTimeMessageClass=H.TimeMessageClass;
+                H.TimeMessageClass=class'SmartCTFTimeMessage';
+            }
+        }
+        else RestoreTimeMessage();
         if (ClientInfo!=None)
         {
             ClientInfo.Controller=Self;
@@ -817,9 +988,9 @@ simulated function DrawStartupLogo(Canvas C)
     C.SetPos(X,Y);
     C.DrawTile(texture'poweredModern',Size,Size,0,0,256,256);
     C.Font=UI.BodyFont;
-    C.StrLen("SmartCTF 4K",XL,YL);
+    C.StrLen("SmartCTF 4L",XL,YL);
     C.SetPos(X+(Size-XL)*0.5,Y+Size+8*UI.Scale);
-    C.DrawText("SmartCTF 4K",False);
+    C.DrawText("SmartCTF 4L",False);
 }
 
 simulated event PostRender(Canvas C)
@@ -864,7 +1035,7 @@ static function string OnOff(bool Enabled)
 function LogStartup()
 {
     Log("####################################################",'SmartCTF');
-    Log("#                    SmartCTF 4K                   #",'SmartCTF');
+    Log("#                    SmartCTF 4L                   #",'SmartCTF');
     Log("#               LOADED SUCCESSFULLY                #",'SmartCTF');
     Log("#--------------------------------------------------#",'SmartCTF');
     LogStartupLine("https://github.com/vanitysan/SmartCTF");
@@ -1005,38 +1176,52 @@ simulated function DrawServerSplash(Canvas C)
 
 simulated function DrawCarrierLocations(Canvas C,ChallengeHUD H)
 {
-    local int I,Team,Rows[4];
+    local int I,Team,Rows[4],FlagMask;
     local PlayerReplicationInfo PRI;
-    local float X,Y,W,Spacing,Line,HUDScale;
+    local float X,Y,W,Spacing,Line,HUDScale,IconSize,Gap,TextWidth;
     local string Place;
     if (H==None || H.bHideHUD || H.bHideTeamInfo || H.bShowInfo || LocalPlayer.bShowMenu
         || LocalPlayer.GameReplicationInfo==None || LocalPlayer.PlayerReplicationInfo==None) return;
     HUDScale=H.Scale;
     Spacing=150; if (H.IsA('CTF4HUD')) Spacing=128;
     Line=UI.StatHeight; W=FMin(C.ClipX*0.36,360*UI.Scale);
+    IconSize=Line*2; Gap=4*UI.Scale;
     X=C.ClipX-W-6*UI.Scale;
     for (I=0; I<ArrayCount(LocalPlayer.GameReplicationInfo.PRIArray); I++)
     {
         PRI=LocalPlayer.GameReplicationInfo.PRIArray[I];
-        if (PRI==None || PRI.HasFlag==None || PRI.Team>=4 || PRI==LocalPlayer.PlayerReplicationInfo
+        if (PRI==None || PRI.Team>=4 || PRI==LocalPlayer.PlayerReplicationInfo
             || PRI.Team!=LocalPlayer.PlayerReplicationInfo.Team) continue;
+        FlagMask=UI.CarriedFlags(PRI);
+        if (FlagMask==0) continue;
         Team=PRI.Team;
         Y=C.ClipY-(350+Spacing*Team)*HUDScale+64*HUDScale+4*UI.Scale+Rows[Team]*Line*2;
         if (Y<0 || Y+Line*2>C.ClipY || (Rows[Team]+1)*Line*2>Spacing*HUDScale-68*HUDScale) continue;
         Place="Unknown area";
         if (PRI.PlayerLocation!=None && PRI.PlayerLocation.LocationName!="") Place=PRI.PlayerLocation.LocationName;
         else if (PRI.PlayerZone!=None && PRI.PlayerZone.ZoneName!="") Place=PRI.PlayerZone.ZoneName;
-        UI.RightText(C,PRI.PlayerName,X,Y,W,Line,Settings.TeamColors[Team]);
-        UI.RightText(C,Place,X,Y+Line,W,Line,Settings.TeamColors[Team]);
+        UI.RightText(C,PRI.PlayerName,X+IconSize+Gap,Y,W-IconSize-Gap,Line,Settings.TeamColors[Team]);
+        TextWidth=UI.LastTextWidth;
+        UI.RightText(C,Place,X+IconSize+Gap,Y+Line,W-IconSize-Gap,Line,Settings.TeamColors[Team]);
+        TextWidth=FMax(TextWidth,UI.LastTextWidth);
+        UI.DrawCarriedFlags(C,FlagMask,X+W-TextWidth-Gap-IconSize,Y,IconSize);
         Rows[Team]++;
     }
+}
+
+simulated function RestoreTimeMessage()
+{
+    if (ChallengeHUD(BoundHUD)!=None && ChallengeHUD(BoundHUD).TimeMessageClass==class'SmartCTFTimeMessage')
+        ChallengeHUD(BoundHUD).TimeMessageClass=PreviousTimeMessageClass;
 }
 
 simulated function Destroyed()
 {
     local int I;
+    if (WarmupWatch!=None) WarmupWatch.Destroy();
     class'SmartCTFHUDMessage'.static.Reset();
     if (AudioPlayer!=None) AudioPlayer.Destroy();
+    RestoreTimeMessage();
     if (LocalPlayer!=None && LocalPlayer.Scoring==ClientBoard)
     { LocalPlayer.Scoring=PreviousBoard; LocalPlayer.ScoringType=PreviousScoringType; }
     if (ChallengeHUD(BoundHUD)!=None && ChallengeHUD(BoundHUD).ServerInfo==ClientInfo)
@@ -1050,11 +1235,16 @@ simulated function Destroyed()
 
 defaultproperties
 {
+    RunTeam(0)=255
+    RunTeam(1)=255
+    RunTeam(2)=255
+    RunTeam(3)=255
     bDoKeybind=True
     bExtraMsg=True
+    bPlay30SecSound=True
     bRestorePlayerStats=True
     LogoTexture=""
-    IntroSound="SmartCTF_4K.Start"
+    IntroSound="SmartCTF_4L.Start"
     Position="left:15px,top:30%"
     Size="byself:1"
     LogoDrawTime=10
@@ -1105,7 +1295,9 @@ defaultproperties
     CloseSaveRadius=900
     MultiKillWindow=3
     bSpawnkillDetection=True
-    SpawnProtectionSeconds=2
+    SpawnKillTimeArena=1
+    SpawnKillTimeNW=3.5
+    bFixFlagBug=True
     bAlwaysRelevant=True
     bAddToPackageMap=True
     RemoteRole=ROLE_SimulatedProxy
