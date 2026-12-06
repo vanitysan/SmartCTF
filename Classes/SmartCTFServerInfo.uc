@@ -42,8 +42,9 @@ function RenderInfo(Canvas C)
     U.Text(C,G.MOTDLine3,RX,RY+Line*2.4,CW,Line,S.TextColor);
     U.Text(C,G.MOTDLine4,RX,RY+Line*3.6,CW,Line,S.TextColor);
     foreach AllActors(class'PlayerReplicationInfo',PRI)
-        if (!class'SmartCTFScoreBoard'.static.IsRealSpectator(PRI) && Pawn(PRI.Owner)!=None && Pawn(PRI.Owner).bIsPlayer)
-        { Players++; if (PRI.bIsABot) Bots++; }
+        if (PRI.bIsABot && PRI.Team<4 && !class'SmartCTFScoreBoard'.static.IsRealSpectator(PRI))
+            Bots++;
+    Players=G.NumPlayers+Bots;
     Top+=Line*8;
     U.Text(C,"Game Stats",LX,Top,W*0.52,Line*1.4,U.Accent(),U.NameFont);
     U.Text(C,"Server Stats",RX,Top,CW,Line*1.4,U.Accent(),U.NameFont);

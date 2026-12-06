@@ -9,6 +9,7 @@ var float CarrierSeconds, SpawnTime, LastKillTime;
 var int FragSpree, MultiLevel;
 var int CoverSpree,SealSpree,SpawnKillSpree;
 var bool bSpawnProtected;
+var bool bLoggedFirstSpawn;
 var int SessionStart;
 var string CountryPrefix;
 // Address and resolver stay on the server; only the country code is replicated.

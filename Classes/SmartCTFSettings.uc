@@ -1,6 +1,6 @@
 class SmartCTFSettings extends ReplicationInfo;
 
-var bool bDoKeybind, bExtraMsg;
+var bool bDoKeybind, bExtraMsg, bPlay30SecSound;
 var string LogoTexture, IntroSound;
 var float LogoDrawDelay, LogoFadeInTime, LogoFadeOutTime, IntroSoundDelay;
 var string CaptionLineOne, CaptionLineTwo, CaptionLineThree, CaptionLineFour;
@@ -20,6 +20,8 @@ var color TextColor, AccentColor, TeamColors[4];
 var string StatLabels[17];
 var byte StatEnabled[17];
 var byte ActiveTeams;
+var PlayerReplicationInfo FlagHolders[4];
+var int TickRate, ServerLevelSeconds;
 var bool bXmasActive, bFestiveSnow;
 var SmartCTFMessageProfile Profiles[3];
 
@@ -30,7 +32,7 @@ replication
         bDoKeybind,bExtraMsg,LogoTexture,IntroSound,Position,Size,LogoDrawTime,
         bShowCountryFlags, CountryFlagsPackage, bXmasActive, bFestiveSnow, bDrawFaces, bShowSpectators, bShowCarrierLocation,
         bShowDamage, bShowRecords, RedFlag, BlueFlag, GreenFlag, YellowFlag, RedTeamHud, BlueTeamHud, GreenTeamHud, YellowTeamHud,
-        PageSeconds,
+        PageSeconds, TickRate, ServerLevelSeconds, bPlay30SecSound, FlagHolders,
          TextColor, AccentColor,
         TeamColors, StatLabels, StatEnabled, ActiveTeams,
         Profiles;
@@ -103,7 +105,10 @@ function ValidateSettings()
 function LoadSettings(SmartCTF C)
 {
     if (C==None) return;
+    Timer();
+    SetTimer(3,True);
     bDoKeybind=C.bDoKeybind;
+    bPlay30SecSound=C.bPlay30SecSound;
     bExtraMsg=C.bExtraMsg;
     LogoTexture=C.LogoTexture;
     IntroSound=C.IntroSound;
@@ -138,6 +143,25 @@ function LoadSettings(SmartCTF C)
     GreenTeamHud=C.GreenTeamHud;
     YellowTeamHud=C.YellowTeamHud;
     PageSeconds=C.PageSeconds;
+}
+
+function Timer()
+{
+    TickRate=int(ConsoleCommand("get IpDrv.TcpNetDriver NetServerMaxTickRate"));
+    // PRI.StartTime uses this clock, including after a player's statistics are restored.
+    ServerLevelSeconds=int(Level.TimeSeconds);
+}
+
+function UpdateFlagHolders(SmartCTF C)
+{
+    local int I;
+    for (I=0; I<4; I++)
+    {
+        if (C.Flags[I]!=None && C.Flags[I].Holder!=None)
+            FlagHolders[I]=C.Flags[I].Holder.PlayerReplicationInfo;
+        else
+            FlagHolders[I]=None;
+    }
 }
 
 defaultproperties

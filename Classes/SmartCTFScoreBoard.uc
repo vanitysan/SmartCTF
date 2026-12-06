@@ -32,27 +32,39 @@ static function string SpectatorNames(GameReplicationInfo G)
 function Gather()
 {
     local PlayerReplicationInfo PRI, Temp;
-    local int I,J,K;
+    local int I,J,K,Frags[64],TempFrags;
     local SmartCTFPlayerReplicationInfo ST;
     PlayerCount=0;
     for (I=0; I<4; I++) Counts[I]=0;
+    for (K=0; K<17; K++) Maximum[K]=0;
     foreach AllActors(class'PlayerReplicationInfo',PRI)
         if (!IsRealSpectator(PRI) && PRI.Team<4 && PlayerCount<64)
-        { Players[PlayerCount++]=PRI; Counts[PRI.Team]++; }
+        {
+            ST=Controller.Stats(PRI);
+            if (ST!=None)
+            {
+                Frags[PlayerCount]=ST.Frags;
+                for (K=0; K<17; K++) Maximum[K]=Max(Maximum[K],ST.Value(K));
+            }
+            Players[PlayerCount++]=PRI;
+            Counts[PRI.Team]++;
+        }
     for (I=1; I<PlayerCount; I++)
     {
-        Temp=Players[I]; J=I-1;
-        while (J>=0 && (Players[J].Score<Temp.Score || (Players[J].Score==Temp.Score && Players[J].PlayerID>Temp.PlayerID)))
-        { Players[J+1]=Players[J]; J--; }
+        Temp=Players[I];
+        TempFrags=Frags[I];
+        for (J=I-1; J>=0; J--)
+        {
+            if (Players[J].Score>Temp.Score) break;
+            if (Players[J].Score==Temp.Score && (Frags[J]>TempFrags ||
+                (Frags[J]==TempFrags && Players[J].Deaths<=Temp.Deaths))) break;
+            Players[J+1]=Players[J];
+            Frags[J+1]=Frags[J];
+        }
         Players[J+1]=Temp;
+        Frags[J+1]=TempFrags;
     }
     for (I=PlayerCount; I<64; I++) Players[I]=None;
-    for (K=0; K<17; K++) Maximum[K]=0;
-    for (I=0; I<PlayerCount; I++)
-    {
-        ST=Controller.Stats(Players[I]);
-        if (ST!=None) for (K=0; K<17; K++) Maximum[K]=Max(Maximum[K],ST.Value(K));
-    }
 }
 
 function ShowScores(Canvas C)
@@ -61,7 +73,7 @@ function ShowScores(Canvas C)
     local SmartCTFSettings S;
     local int I,Rows;
     local float X,Y,W,H,Gap,FootH,TeamH,Line,XL,YL;
-    local string Clock,Specs;
+    local string Clock,Specs,ServerLine;
     local GameReplicationInfo G;
     local color FooterColor;
     if (Controller==None)
@@ -100,9 +112,11 @@ function ShowScores(Canvas C)
         U.CenterText(C,"Spectators: " $ Specs,0,Y,C.ClipX,Line,S.TextColor);
     }
     FooterColor.R=255; FooterColor.G=255;
-    U.CenterText(C,"[ SmartCTF 4K | {PiN}Kev | {DnF2}SiNiSTeR | [es]Rush | adminthis & The_Cowboy & Sp0ngeb0b | vanitysan ]",0,Y+Line*1.4,C.ClipX,Line,FooterColor);
+    U.CenterText(C,"[ SmartCTF 4L | {PiN}Kev | {DnF2}SiNiSTeR | [es]Rush | adminthis & The_Cowboy & Sp0ngeb0b | vanitysan ]",0,Y+Line*1.4,C.ClipX,Line,FooterColor);
     U.CenterText(C,"Current Time: " $ ClientClock() @ " | " @ Clock,0,Y+Line*2.7,C.ClipX,Line,S.TextColor);
-    U.CenterText(C,"Playing " $ Level.Title @ " on " @ G.ServerName,0,Y+Line*4,C.ClipX,Line,S.TextColor);
+    ServerLine="Playing " $ Level.Title @ " on " @ G.ServerName;
+    if (S.TickRate>0) ServerLine=ServerLine @ "(TR:" @ S.TickRate $ ")";
+    U.CenterText(C,ServerLine,0,Y+Line*4,C.ClipX,Line,S.TextColor);
     U.ChristmasOverlay(C);
     U.Finish(C);
 }
@@ -118,7 +132,7 @@ function TeamPanel(Canvas C,SmartCTFUI U,SmartCTFSettings S,int Team,float X,flo
 {
     local TournamentGameReplicationInfo G;
     local SmartCTFPlayerReplicationInfo ST;
-    local int I,N,PerPage,Page,Pages,Skip,Shown,Score,K,Metric[6],PingSum,PLSum,PanelRows;
+    local int I,N,PerPage,Page,Pages,PageStep,Skip,Shown,Score,K,Metric[6],PingSum,PLSum,PanelRows,FlagMask;
     local float Pad,Gap,Header,RowH,RY,Face,NameX,StatW,ScoreW,XL,YL,NameW,MetaX,NameColumnW,MetaW,TimeW,ScoreColumnW,FlagShift,FlagHeight,FlagWidth,InfoGap;
     local texture CountryImage;
     local string NameText,Details;
@@ -136,7 +150,8 @@ function TeamPanel(Canvas C,SmartCTFUI U,SmartCTFSettings S,int Team,float X,flo
     }
     PerPage=Max(1,int((H-Header-Pad-Line)/RowH));
     Pages=Max(1,(Counts[Team]+PerPage-1)/PerPage);
-    Page=int(Level.TimeSeconds/S.PageSeconds)%Pages;
+    PageStep=int(Level.TimeSeconds/S.PageSeconds);
+    Page=PageStep%Pages;
     PanelRows=Min(Max(Counts[(Team/2)*2],Counts[(Team/2)*2+1]),PerPage);
     U.Panel(C,X,Y+Header,W,Pad+PanelRows*RowH);
     U.TeamHeader(C,Team,X,Y,W,Header);
@@ -171,8 +186,9 @@ function TeamPanel(Canvas C,SmartCTFUI U,SmartCTFSettings S,int Team,float X,flo
         if (N++<Skip) continue;
         if (Shown>=PerPage) break;
         RY=Y+Header+Pad+Shown*RowH;
-        if (Players[I].HasFlag!=None)
-            U.Image(C,texture'Botpack.GreenFlag',X+Pad,RY,Face,Face,True);
+        FlagMask=U.CarriedFlags(Players[I]);
+        if (FlagMask!=0)
+            U.DrawCarriedFlags(C,FlagMask,X+Pad,RY,Face);
         else
         {
             if (S.bDrawFaces && Players[I].TalkTexture!=None) U.Image(C,Players[I].TalkTexture,X+Pad,RY,Face,Face,True);
@@ -190,7 +206,7 @@ function TeamPanel(Canvas C,SmartCTFUI U,SmartCTFSettings S,int Team,float X,flo
         NameW=NameColumnW;
         U.Text(C,NameText,NameX,RY,NameW,U.NameHeight,NameColor(Players[I],S),U.NameFont);
         MetaX=NameX+NameColumnW+Gap;
-        Details="TM:"$Max(1,int((Level.TimeSeconds-Players[I].StartTime)/60));
+        Details="TM:"$Max(1,(S.ServerLevelSeconds-Players[I].StartTime)/60);
         U.Text(C,Details,MetaX,RY+(U.NameHeight-U.TinyHeight*2)*0.5+U.TinyHeight,TimeW,U.TinyHeight,S.TextColor,U.TinyFont);
         if (ST!=None)
         {
@@ -231,7 +247,7 @@ function TeamPanel(Canvas C,SmartCTFUI U,SmartCTFSettings S,int Team,float X,flo
         {
             Metric[0]=2; Metric[1]=4; Metric[2]=3;
             Metric[3]=7; Metric[4]=9; Metric[5]=6;
-            if (int(Level.TimeSeconds/S.PageSeconds)%2==1)
+            if ((PageStep/Pages)%2==1)
             { Metric[2]=5; Metric[3]=16; Metric[4]=8; if (S.bShowDamage) Metric[5]=11; }
             StatW=(X+W-Pad-NameX-Gap)/2;
             for (K=0; K<6; K++)
