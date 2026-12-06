@@ -1,6 +1,11 @@
 # SmartCTF version history
 
-
+## 4L - December 2026
+- Fixed a Regression for Warmup Detection
+- Fixed a Regression for the Cover and Seal Detection
+- Fixed a Bug for CTF4, Combined Return and Capture retains the assist now.
+- Fixed a Bug for UTStats Match Events
+- Fixed a Bug for the Flag Icons in the HUD
 
 ## 4K — October 2026
 
