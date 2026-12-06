@@ -1,12 +1,12 @@
-# SmartCTF 4K
+# SmartCTF 4L
 
 SmartCTF rewards the things that help a CTF team win: capturing flags, assisting carriers, covering teammates and saving your own flag. It also gives players a more detailed scoreboard and keeps server records between matches.
 
-4K is built for **Unreal Tournament 99 with patch 469f**. It supports ordinary two-team CTF and compatible four-team CTF games. The familiar SmartCTF look is still there, with a layout that adapts to the player's resolution.
+4L is built for **Unreal Tournament 99 with patch 469f**. It supports ordinary two-team CTF and compatible four-team CTF games. The familiar SmartCTF look is still there, with a layout that adapts to the player's resolution.
 
 For release notes and bugfix details, see [Version history](VERSION_HISTORY.md).
 
-## What's new in 4K
+## What's new in 4L
 
 Compared with 4J:
 
@@ -27,23 +27,23 @@ Records are now saved in **`SmartCTF_Records.ini`**
 ## Installation
 
 1. Stop the server and back up your current configuration and records.
-2. Copy `SmartCTF_4K.u`, `SmartCTF_4K.int` and `SmartCTF_4K.ini` into the server’s `System` folder. Keep your own settings if you are updating an existing installation.
+2. Copy `SmartCTF_4L.u`, `SmartCTF_4L.int` and `SmartCTF_4L.ini` into the server’s `System` folder. Keep your own settings if you are updating an existing installation.
 3. Add the following entries to the existing `[Engine.GameEngine]` section in the server configuration:
 
    ```ini
-   ServerPackages=SmartCTF_4K
-   ServerActors=SmartCTF_4K.SmartCTFServerActor
+   ServerPackages=SmartCTF_4L
+   ServerActors=SmartCTF_4L.SmartCTFServerActor
    ```
 
 4. Restart the server. No additional SmartCTF entry in the mutator list is needed with this setup.
 
-The ServerActor setup is the recommended installation method for servers. `SmartCTFServerActor` checks for a CTF game, creates SmartCTF if it is not already present, and registers it in the game's mutator chain. Do not use `ServerActors=SmartCTF_4K.SmartCTF` directly: that starts the actor without adding it to the normal mutator chain.
+The ServerActor setup is the recommended installation method for servers. `SmartCTFServerActor` checks for a CTF game, creates SmartCTF if it is not already present, and registers it in the game's mutator chain. Do not use `ServerActors=SmartCTF_4L.SmartCTF` directly: that starts the actor without adding it to the normal mutator chain.
 
-Alternatively, you can enable `SmartCTF_4K.SmartCTF` through the mutator list. That is also a supported installation method; omit the SmartCTF `ServerActors` entry when using it. Keep `ServerPackages=SmartCTF_4K` with either method.
+Alternatively, you can enable `SmartCTF_4L.SmartCTF` through the mutator list. That is also a supported installation method; omit the SmartCTF `ServerActors` entry when using it. Keep `ServerPackages=SmartCTF_4L` with either method.
 
 Use only one SmartCTF version at a time. Four-team games also need a compatible CTF4 package and map; SmartCTF does not add bases to a two-team map.
 
-If your server already has **`SmartCTF_4K_Records.ini`**, rename it to **`SmartCTF_Records.ini`** while the server is stopped. Leave its contents and section names unchanged. If the new filename already exists, keep a backup of both files rather than overwriting one.
+If your server already has **`SmartCTF_4L_Records.ini`**, rename it to **`SmartCTF_Records.ini`** while the server is stopped. Leave its contents and section names unchanged. If the new filename already exists, keep a backup of both files rather than overwriting one.
 
 Custom texture and sound packages must also be available to clients through your normal download setup. Add them to `ServerPackages` where needed.
 
@@ -84,12 +84,12 @@ F2 combines contact information, the message of the day, game and server totals,
 
 ## Configuration
 
-`SmartCTF_4K.ini` has three sections:
+`SmartCTF_4L.ini` has three sections:
 
 ```ini
-[SmartCTF_4K.SmartCTF]
-[SmartCTF_4K.SmartCTFMultiConfig]
-[SmartCTF_4K.SmartCTFSpreeConfig]
+[SmartCTF_4L.SmartCTF]
+[SmartCTF_4L.SmartCTFMultiConfig]
+[SmartCTF_4L.SmartCTFSpreeConfig]
 ```
 
 The comment headings and blank lines within the main section are just there to make it easier to read. Array settings use square brackets, such as `Texts[0]`. Times below are in seconds and distances are in Unreal world units.
@@ -196,7 +196,7 @@ The following groups follow the supplied INI. These are the shipped defaults.
 | `CaptionLineTwo` | `""` | Second caption line. |
 | `CaptionLineThree` | `""` | Third caption line. |
 | `CaptionLineFour` | `""` | Fourth caption line. |
-| `IntroSound` | `"SmartCTF_4K.Start"` | Joining sound as `Package.Sound`. The supplied Start sound is included in the mod; an empty value disables it. |
+| `IntroSound` | `"SmartCTF_4L.Start"` | Joining sound as `Package.Sound`. The supplied Start sound is included in the mod; an empty value disables it. |
 | `IntroSoundDelay` | `2` | Independent wait before the sound plays once, in seconds (0–120). |
 | `bLogoTranslucent` | `True` | Translucent image during the hold phase; False draws it normally. |
 | `Position` | `"left:15px,top:30%"` | LogoSplashV3 horizontal,vertical anchor; center or left/right/top/bottom offsets in px or %. |
@@ -268,10 +268,10 @@ LogoFadeInTime=1
 LogoDrawTime=10
 LogoFadeOutTime=1
 CaptionLineOne="Welcome to our server"
-CaptionLineTwo="SmartCTF 4K"
+CaptionLineTwo="SmartCTF 4L"
 CaptionLineThree="Play fair and have fun"
 CaptionLineFour="Enjoy your stay!"
-IntroSound="SmartCTF_4K.Start"
+IntroSound="SmartCTF_4L.Start"
 IntroSoundDelay=2
 bLogoTranslucent=True
 Position="left:15px,top:30%"
@@ -301,7 +301,7 @@ Translucent drawing makes a black logo background disappear. With `bLogoTransluc
 
 ## Multikill and spree messages
 
-Edit `[SmartCTF_4K.SmartCTFMultiConfig]` for multikills and `[SmartCTF_4K.SmartCTFSpreeConfig]` for killing sprees. Both sections use the settings below.
+Edit `[SmartCTF_4L.SmartCTFMultiConfig]` for multikills and `[SmartCTF_4L.SmartCTFSpreeConfig]` for killing sprees. Both sections use the settings below.
 
 | Setting | Multi default | Spree default | Meaning |
 |---|---|---|---|
@@ -315,7 +315,7 @@ Edit `[SmartCTF_4K.SmartCTFMultiConfig]` for multikills and `[SmartCTF_4K.SmartC
 
 Use `Texts[index]` for the message and `SoundNames[index]` for its sound. Text and sound at the same index belong to the same event. A blank sound path means silence; blank text suppresses the event's configured message and sound.
 
-Sounds require Unreal sound object paths, such as `Announcer.doublekill` or `SmartCTF_4K.Holyshit`, not WAV filenames. External sound packages must be installed and available to clients. Personal spree and multikill sounds follow the player’s announcer-volume setting, including sounds from custom packages. Setting that volume to zero mutes them. There is no separate SmartCTF volume setting, and message position and font follow the regular HUD.
+Sounds require Unreal sound object paths, such as `Announcer.doublekill` or `SmartCTF_4L.Holyshit`, not WAV filenames. External sound packages must be installed and available to clients. Personal spree and multikill sounds follow the player’s announcer-volume setting, including sounds from custom packages. Setting that volume to zero mutes them. There is no separate SmartCTF volume setting, and message position and font follow the regular HUD.
 
 Supported text tokens:
 
@@ -351,7 +351,7 @@ Only indices **0–8** are supported. Spree notices are broadcast. Qualifying en
 | `Texts[3]`, `SoundNames[3]` | 20 kills | `{player} is unstoppable! ({count})` | `Announcer.unstoppable` |
 | `Texts[4]`, `SoundNames[4]` | 25 kills | `{player} is GODLIKE! ({count})` | `Announcer.godlike` |
 | `Texts[5]`, `SoundNames[5]` | 30 kills | `This is just too easy for {player}! ({count})` | `Botpack.SpreeSound` |
-| `Texts[6]`, `SoundNames[6]` | 35 kills, then every additional 5 | `{player} is Brutalizing the Competition! ({count})` | `SmartCTF_4K.Holyshit` |
+| `Texts[6]`, `SoundNames[6]` | 35 kills, then every additional 5 | `{player} is Brutalizing the Competition! ({count})` | `SmartCTF_4L.Holyshit` |
 | `Texts[7]`, `SoundNames[7]` | Another player ends a spree of at least 5 | `{player} ended the spree of {victim}! ({count})` | `Botpack.SpreeSound` |
 | `Texts[8]`, `SoundNames[8]` | Suicide/environmental end of a spree of at least 5 | `{player} ended their own spree! ({count})` | `Announcer.failed` |
 
@@ -371,8 +371,8 @@ The file contains two separate record sets:
 
 | Section | Contents |
 |---|---|
-| `[SmartCTF_4K.SmartCTFEndStats]` | Match totals |
-| `[SmartCTF_4K.SmartCTFHourlyStats]` | Hourly rates |
+| `[SmartCTF_4L.SmartCTFEndStats]` | Match totals |
+| `[SmartCTF_4L.SmartCTFHourlyStats]` | Hourly rates |
 
 `bRecordsPerHour` chooses which set is displayed and updated. The other set may contain empty entries; that is normal. Changing the setting does not convert existing records.
 
@@ -423,6 +423,7 @@ SmartCTF has passed through several hands over the years. Thanks to everyone who
 - v4I: vanitysan aka [s§s]HanNibaL — 2026/05
 - v4J: vanitysan aka [s§s]HanNibaL — 2026/10
 - v4K: vanitysan aka [s§s]HanNibaL — 2026/10
+- v4L: vanitysan aka [s§s]HanNibaL — 2026/12
 
 The splash layout follows SplashLogoSA by PJMODOS and LogoSplashV3 by [es]Rush. The Christmas snow effect comes from Defrost/CTT, with the original SmartCTF port by Sp0ngeb0b.
 
