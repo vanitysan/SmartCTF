@@ -6,23 +6,6 @@ SmartCTF rewards the things that help a CTF team win: capturing flags, assisting
 
 For release notes and bugfix details, see [Version history](VERSION_HISTORY.md).
 
-## What's new in 4L
-
-Compared with 4J:
-
-- **F3 switches interfaces.** Players can switch F1 and F2 between SmartCTF and the game’s original scoreboard and server information. SmartCTF is selected at the start of each map.
-- **More player statistics on F1.** Deaths and Seals are back in the rotating display. Headshots, shield belts and damage amps appear beside the name once their count is above zero. Damage dealt is labelled `Dmg.`.
-- **More room for four-team games.** The tighter layout makes room for four players per team before paging at the tested resolutions. Available space still depends on the client’s display.
-- **Most Deaths on F2.** The record table now has 17 categories, with up to nine rows per page so it fits on two pages when there is enough vertical space.
-- **Better carrier labels.** Friendly flag carriers and their locations appear beneath the side team scores. Long names and locations are shortened to fit.
-- **Player recovery.** Players who disconnect and return during the same map can recover their score and statistics.
-- **Server welcome screen.** Add a logo, four caption lines and an intro sound. Position and sizing follow LogoSplashV3’s familiar format.
-- **Smoother Christmas snow.** Santa and presents are included whenever the Christmas scoreboard is active.
-- **Correct spree audio recipients.** The player earning a spree hears the configured announcement; everyone else hears the stock spree notification. Personal spree and multikill sounds respect the client’s announcer volume.
-- **Native network message delivery.** Spree and multikill events use UT's normal localized-message route. Early events wait briefly for the client HUD and profiles instead of being discarded during initialization.
-- **A clearer server startup log** and a grouped INI with three configuration sections.
-
-Records are now saved in **`SmartCTF_Records.ini`**
 
 ## Installation
 
